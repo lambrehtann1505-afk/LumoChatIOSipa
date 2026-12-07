@@ -16,12 +16,60 @@ jobs:
           node-version: 20
 
       - name: Install dependencies
-        run: npm install
+        run: |
+          npm install
+          npm install --no-save sharp
+
+      - name: Generate app icons
+        run: |
+          cat > make-icons.js <<'EOS'
+          const sharp = require('sharp');
+          const fs = require('fs');
+          const ICONS = {
+            green: ['#0a8f48', '#e4ffe9', '#7be8a0'],
+            sea: ['#0a7a96', '#dcfbff', '#6fd8ea'],
+            blue: ['#0b2f9e', '#e4eeff', '#7fa4f2'],
+            violet: ['#3d0a8c', '#efdcff', '#b98af0'],
+            pink: ['#98105a', '#ffe0ef', '#f58cc0'],
+            orange: ['#8c3a08', '#ffe9d6', '#f2a468'],
+            red: ['#8c0a0a', '#ffe0dc', '#f28a84'],
+            graphite: ['#5b6462', '#ffffff', '#cfd6d3']
+          };
+          const BUBBLE = 'M12 2.5c5.2 0 9.5 3.6 9.5 8.3 0 4.7-4.3 8.3-9.5 8.3-.9 0-1.8-.1-2.6-.3L5 21.5v-4.2C3.3 15.8 2.5 13.4 2.5 10.8 2.5 6.1 6.8 2.5 12 2.5z';
+          function svg(c) {
+            return '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 192 192">' +
+              '<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="2" x2="0" y2="22">' +
+              '<stop offset="0" stop-color="' + c[1] + '"/><stop offset="1" stop-color="' + c[2] + '"/></linearGradient></defs>' +
+              '<rect width="192" height="192" fill="' + c[0] + '"/>' +
+              '<g transform="translate(48 48) scale(4)"><path d="' + BUBBLE + '" fill="url(#g)"/></g></svg>';
+          }
+          (async () => {
+            fs.mkdirSync('icons-out', { recursive: true });
+            for (const k of Object.keys(ICONS)) {
+              const c = ICONS[k];
+              const buf = Buffer.from(svg(c));
+              const out = (name, size) => sharp(buf).resize(size, size).flatten({ background: c[0] }).png().toFile('icons-out/' + name);
+              await out(k + '-1024.png', 1024);
+              await out('alt_' + k + '@2x.png', 120);
+              await out('alt_' + k + '@3x.png', 180);
+              await out('alt_' + k + '~ipad@2x.png', 152);
+            }
+            console.log(fs.readdirSync('icons-out').length + ' icon files created');
+          })();
+          EOS
+          node make-icons.js
 
       - name: Add iOS platform
         run: |
           npx cap add ios
           npx cap sync ios
+
+      - name: Set main app icon
+        run: |
+          for f in ios/App/App/Assets.xcassets/AppIcon.appiconset/*.png; do
+            cp icons-out/violet-1024.png "$f"
+          done
+          ls ios/App/App/Assets.xcassets/AppIcon.appiconset/
 
       - name: Set permissions in Info.plist
         run: |
@@ -48,6 +96,27 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=""
+
+      - name: Add alternate icons to app
+        run: |
+          APP="build/App.xcarchive/Products/Applications/App.app"
+          PL="$APP/Info.plist"
+          PB=/usr/libexec/PlistBuddy
+          cp icons-out/alt_*.png "$APP/"
+          "$PB" -c "Print :CFBundleIcons" "$PL" >/dev/null 2>&1 || "$PB" -c "Add :CFBundleIcons dict" "$PL"
+          for KEY in "CFBundleIcons" "CFBundleIcons~ipad"; do
+            "$PB" -c "Print :$KEY" "$PL" >/dev/null 2>&1 || continue
+            "$PB" -c "Delete :$KEY:CFBundleAlternateIcons" "$PL" 2>/dev/null || true
+            "$PB" -c "Add :$KEY:CFBundleAlternateIcons dict" "$PL"
+            for N in green sea blue violet pink orange red graphite; do
+              "$PB" -c "Add :$KEY:CFBundleAlternateIcons:$N dict" "$PL"
+              "$PB" -c "Add :$KEY:CFBundleAlternateIcons:$N:CFBundleIconFiles array" "$PL"
+              "$PB" -c "Add :$KEY:CFBundleAlternateIcons:$N:CFBundleIconFiles:0 string alt_$N" "$PL"
+              "$PB" -c "Add :$KEY:CFBundleAlternateIcons:$N:UIPrerenderedIcon bool false" "$PL"
+            done
+          done
+          "$PB" -c "Print :CFBundleIcons" "$PL"
+          ls "$APP" | grep alt_ | head -40
 
       - name: Package IPA
         run: |
