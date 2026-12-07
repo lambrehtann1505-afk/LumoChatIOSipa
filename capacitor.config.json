@@ -1,0 +1,9 @@
+{
+  "appId": "com.lumochat.app",
+  "appName": "LumoChat",
+  "webDir": "www",
+  "ios": {
+    "contentInset": "always",
+    "allowsLinkPreview": false
+  }
+}
