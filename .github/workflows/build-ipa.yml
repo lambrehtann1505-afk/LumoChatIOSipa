@@ -1,0 +1,62 @@
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm install
+
+      - name: Add iOS platform
+        run: |
+          npx cap add ios
+          npx cap sync ios
+
+      - name: Set permissions in Info.plist
+        run: |
+          PLIST="ios/App/App/Info.plist"
+          add() {
+            /usr/libexec/PlistBuddy -c "Delete :$1" "$PLIST" 2>/dev/null || true
+            /usr/libexec/PlistBuddy -c "Add :$1 string $2" "$PLIST"
+          }
+          add NSCameraUsageDescription "LumoChat использует камеру для фото, видео и кружков"
+          add NSMicrophoneUsageDescription "LumoChat использует микрофон для голосовых сообщений и звонков"
+          add NSPhotoLibraryUsageDescription "LumoChat использует галерею для отправки фото и видео"
+          add NSPhotoLibraryAddUsageDescription "LumoChat сохраняет фото и видео в галерею"
+          add NSContactsUsageDescription "LumoChat использует контакты для поиска друзей"
+          add NSFaceIDUsageDescription "LumoChat использует Face ID для защиты входа"
+
+      - name: Build app (unsigned)
+        run: |
+          xcodebuild archive \
+            -workspace ios/App/App.xcworkspace \
+            -scheme App \
+            -configuration Release \
+            -sdk iphoneos \
+            -archivePath build/App.xcarchive \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=""
+
+      - name: Package IPA
+        run: |
+          mkdir -p build/Payload
+          cp -R build/App.xcarchive/Products/Applications/App.app build/Payload/
+          cd build
+          zip -qry LumoChat.ipa Payload
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LumoChat-ipa
+          path: build/LumoChat.ipa
