@@ -73,6 +73,16 @@ jobs:
           done
           ls ios/App/App/Assets.xcassets/AppIcon.appiconset/
 
+      - name: Dark launch screen
+        run: |
+          node -e "require('sharp')({create:{width:2732,height:2732,channels:3,background:'#0e0d13'}}).png().toFile('icons-out/splash-dark.png').then(()=>console.log('splash image ok'))"
+          for f in ios/App/App/Assets.xcassets/Splash.imageset/*.png; do
+            if [ -f "$f" ]; then
+              cp icons-out/splash-dark.png "$f"
+              echo "patched $f"
+            fi
+          done
+
       - name: Set permissions in Info.plist
         run: |
           PLIST="ios/App/App/Info.plist"
