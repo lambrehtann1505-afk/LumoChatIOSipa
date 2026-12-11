@@ -2553,6 +2553,9 @@ body.in-home .auth-bg i:nth-child(3){bottom:auto;top:-140px}
   function msgHtml(id, m) {
     var mine = m.from === uid, e = esc(id);
     if (m.del) return '<div class="sys" data-mid="' + e + '" data-ts="' + (m.ts || 0) + '">' + '🗑 ' + (mine ? 'Вы удалили сообщение' : 'Сообщение удалено') + '</div>';
+    if (m.lumo) return '<div class="b ' + (mine ? 'me' : 'them') + ' lp-lumo" data-mid="' + e + '" data-ts="' + (m.ts || 0) + '"><i class="ck"></i>' +
+      '<button class="lp-lumo-b" type="button" data-lumo="' + e + '"><span class="lp-lumo-i">' + esc(String(m.lumo.icon || '🧩').slice(0, 4)) + '</span>' +
+      '<span class="lp-lumo-t"><b>' + esc(String(m.lumo.name || 'Плагин')) + '</b><small>.lumo · v' + esc(String(m.lumo.ver || '')) + (m.lumo.size ? ' · ' + Math.max(1, Math.round(m.lumo.size / 1024)) + ' КБ' : '') + '</small></span></button></div>';
     if (m.plug === 'streaks') { var on = plBuiltinOn('streaks');
       return '<div class="b ' + (mine ? 'me' : 'them') + ' lp-inv" data-mid="' + e + '" data-ts="' + (m.ts || 0) + '"><i class="ck"></i>' +
         '<b class="lp-inv-t">🔥 Серия дней Lumo</b><span class="lp-inv-s">' + (mine ? 'Вы отправили приглашение в плагин' : (on ? 'Плагин уже установлен' : 'Установите плагин, чтобы считать серию дней в этом чате')) + '</span>' +
@@ -5620,6 +5623,8 @@ var BADGES = [
 
   /* окно подтверждения установки (из файла или из каталога) */
   function plConfirm(P, fromCat) {
+    PL_PEND = P;
+    if (window.LXP && LXP.review) { LXP.review(P, fromCat); return; }
     var old = plGet(P.id);
     openSheet(mmHead(old ? 'Обновить плагин?' : 'Добавить плагин?') +
       '<div class="pl-hd"><span class="pl-ic">' + plIcon(P) + '</span><div><h2>' + esc(P.name) + '</h2><p class="sub">v' + esc(P.ver) + (P.author ? ' · ' + esc(P.author) : '') + '</p></div></div>' +
@@ -6053,7 +6058,9 @@ var BADGES = [
     get db() { return db; }, get auth() { return auth; }, get uid() { return uid; }, get cur() { return cur; },
     get peer() { return curPeer; },
     me: function () { return me(); }, openSheet: openSheet, closeSheet: closeSheet, toast: toast, esc: esc, setReply: setReply,
-    saveUser: saveUser, doLogout: doLogout, installPlugin: plInstallBuiltin
+    saveUser: saveUser, doLogout: doLogout, installPlugin: plInstallBuiltin,
+    plGet: plGet, plList: plList, plParse: plParse, plPut: plPut, plStart: plStart, plStop: plStop,
+    plSetPend: function (v) { PL_PEND = v; }, sendMsg: sendMsg, getMsg: function (id) { return MSGS[id]; }
   };
   function themeMenu() {
     var now = LX_THEME.get().toLowerCase();
@@ -8632,6 +8639,159 @@ html[data-navs=m3] .pill.drag .tab.hot{color:var(--accent)!important}
     var ok = LXP.installPlugin(b.getAttribute('data-pl'));
     if (ok) { b.textContent = 'Установлено'; b.disabled = true; }
   }, true);
+})();
+</script>
+<style id="rev-css">
+.rk-hd{display:flex;align-items:center;gap:12px;margin:4px 0 10px}
+.rk-ic{width:52px;height:52px;border-radius:16px;display:grid;place-items:center;font-size:26px;background:var(--surface-2);flex:none}
+.rk-st{font-size:13px;color:var(--accent);font-weight:700;margin:4px 0 8px}
+.rk-chips{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.rk-chip{font-size:12px;padding:4px 10px;border-radius:12px;background:var(--surface-2);color:var(--muted)}
+.rk-list{list-style:none;padding:0;margin:8px 0;display:flex;flex-direction:column;gap:6px}
+.rk-list li{font-size:13px;padding:9px 12px;border-radius:14px;background:var(--surface-2)}
+.rk-list li b{display:block;font-size:12px;margin-bottom:2px}
+.rk-high{box-shadow:inset 3px 0 0 var(--danger)}.rk-high b{color:var(--danger)}
+.rk-medium{box-shadow:inset 3px 0 0 #e8b45a}.rk-medium b{color:#e8b45a}
+.rk-low{box-shadow:inset 3px 0 0 var(--accent)}.rk-low b{color:var(--accent)}
+.rk-ok{box-shadow:inset 3px 0 0 var(--ok)}.rk-ok b{color:var(--ok)}
+.rk-banner{margin:10px 0;padding:12px 14px;border-radius:16px;background:rgba(238,106,126,.14);color:var(--danger);font-size:13px;font-weight:600}
+.rk-ack{display:flex;align-items:center;gap:10px;font-size:14px;font-weight:600;margin:4px 0 10px}
+.rk-ack input{width:22px;height:22px;accent-color:var(--danger)}
+.rk-code{display:none;max-height:260px;overflow:auto;margin:8px 0;padding:10px;border-radius:14px;background:var(--bg);font:12px/1.4 ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-word;color:var(--fg)}
+.rk-code.on{display:block}
+.rk-ok-line{font-size:12.5px;color:var(--muted);margin:3px 0}
+.rk-ok-line i{color:var(--ok);font-style:normal;margin-right:6px}
+.lp-lumo-b{display:flex;align-items:center;gap:10px;border:0;background:none;padding:0;color:inherit;text-align:left;min-width:200px}
+.lp-lumo-i{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;font-size:22px;background:rgba(255,255,255,.14);flex:none}
+.lp-lumo-t{display:flex;flex-direction:column;min-width:0}
+.lp-lumo-t b{font:700 14px var(--font-body)}
+.lp-lumo-t small{opacity:.75;font-size:11.5px}
+#lp-attach{width:38px;height:38px;border-radius:50%;border:0;background:var(--surface-2);font-size:18px;flex:none;display:grid;place-items:center;margin-right:6px}
+</style>
+<script id="rev-js">
+(function(){
+  var L = function () { return window.LXP; };
+  function esc(x) { return String(x == null ? '' : x).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function gt(a, b) {
+    var x = String(a || '0').split('.').map(Number), y = String(b || '0').split('.').map(Number);
+    for (var i = 0; i < Math.max(x.length, y.length); i++) { var p = x[i] || 0, q = y[i] || 0; if (p !== q) return p > q; }
+    return false;
+  }
+
+  /* ---------- Сканер: предупреждает о рискованных действиях (эвристика, не гарантия безопасности) ---------- */
+  function scan(code) {
+    var c = String(code || ''), items = [], perms = [], breaks = false;
+    function add(l, t) { items.push({ l: l, t: t }); }
+    if (/firebase:authUser|lumo_cred|lumo_tfa|auth\.currentUser|\.signOut\s*\(|signInWith|createUserWith|EmailAuthProvider|\.credential\s*\(/.test(c)) {
+      add('high', 'Работает со входом и сессией аккаунта'); perms.push('Вход и аккаунт');
+    }
+    if (/\bfetch\s*\(|XMLHttpRequest|WebSocket|sendBeacon|importScripts|\bimport\s*\(/.test(c)) {
+      add('high', 'Отправляет или получает данные из сети'); perms.push('Сеть');
+    } else if (/https?:\/\//.test(c)) { add('medium', 'Содержит ссылки на внешние адреса'); }
+    if (/\beval\s*\(|new\s+Function\s*\(|setTimeout\s*\(\s*['"]/.test(c)) add('high', 'Выполняет произвольный код (eval / new Function)');
+    if (/document\.cookie|location\.(href|replace|assign)\s*=|window\.open\s*\(/.test(c)) add('high', 'Читает cookie или уводит со страницы');
+    if (/window\.firebase\s*=|\bLXP\s*=|LX_THEME\s*=|localStorage\.clear\s*\(|removeItem\s*\(\s*['"]lumo_(plugins|plc_)|document\.body\.innerHTML\s*=|document\.documentElement\.innerHTML\s*=|firebase\.app\(\)\.delete|\.remove\(\)\s*;\s*document\.body/.test(c)) {
+      breaks = true; add('high', 'Может сломать LumoChat: меняет основные объекты или удаляет данные');
+    }
+    if (/localStorage|sessionStorage|indexedDB/.test(c)) { add('medium', 'Работает с хранилищем браузера напрямую'); perms.push('Хранилище браузера'); }
+    if (/\.collection\s*\(|firebase\.firestore|\bdb\./.test(c)) { add('medium', 'Читает или пишет в базу данных (чаты, профили)'); perms.push('База данных'); }
+    if (/innerHTML\s*=/.test(c)) add('low', 'Вставляет HTML в страницу');
+    if (/api\.css|api\.mount|api\.\$|document\.(querySelector|createElement)/.test(c)) perms.push('Интерфейс');
+    var level = items.some(function (i) { return i.l === 'high'; }) ? 'high' : (items.some(function (i) { return i.l === 'medium'; }) ? 'medium' : 'low');
+    return { items: items, perms: perms.filter(function (v, i, a) { return a.indexOf(v) === i; }), breaks: breaks, level: level };
+  }
+
+  /* ---------- Окно проверки (для файла, чата и каталога) ---------- */
+  function review(P, fromCat) {
+    var l = L(); l.plSetPend(P);
+    var old = l.plGet(P.id), S = scan(P.code);
+    var act, state;
+    if (!old) { act = 'Установить'; state = 'Новый плагин · v' + esc(P.ver); }
+    else if (old.ver === P.ver) { act = 'Переустановить'; state = 'Уже установлен · v' + esc(old.ver); }
+    else if (gt(P.ver, old.ver)) { act = 'Обновить'; state = 'Обновление: v' + esc(old.ver) + ' → v' + esc(P.ver); }
+    else { act = 'Откатить'; state = 'Старая версия v' + esc(P.ver) + ' (сейчас v' + esc(old.ver) + ')'; }
+    var src = { chat: 'Из чата', file: 'Из файла', cat: 'Из каталога' }[P.src || (fromCat ? 'cat' : 'file')];
+    var risks = S.items.length ? S.items.map(function (r) {
+      var lab = r.l === 'high' ? 'Опасно' : (r.l === 'medium' ? 'Внимание' : 'Инфо');
+      return '<li class="rk-' + r.l + '"><b>' + lab + '</b>' + esc(r.t) + '</li>';
+    }).join('') : '<li class="rk-ok"><b>Безопасно</b>Опасных действий не найдено</li>';
+    var banner = S.level === 'high'
+      ? '<div class="rk-banner">Плагин может сломать LumoChat или получить доступ к данным аккаунта. Устанавливайте, только если точно доверяете отправителю.</div>' +
+        '<label class="rk-ack"><input type="checkbox" id="rk-ack"> Я понимаю риск и всё равно хочу установить</label>'
+      : (S.level === 'medium' ? '<p class="sub">Плагин работает с данными приложения. Проверьте описание перед установкой.</p>' : '');
+    var chips = S.perms.length ? '<div class="rk-chips">' + S.perms.map(function (p) { return '<span class="rk-chip">' + esc(p) + '</span>'; }).join('') + '</div>' : '';
+    l.openSheet('<div class="grab"></div>' +
+      '<div class="rk-hd"><span class="rk-ic">' + esc(String(P.icon || '🧩').slice(0, 4)) + '</span><div><h2 style="margin:0">' + esc(P.name) + '</h2>' +
+      '<p class="sub" style="margin:2px 0 0">' + (P.author ? esc(P.author) + ' · ' : '') + esc(src) + '</p></div></div>' +
+      '<div class="rk-st">' + state + '</div>' +
+      (P.desc ? '<p class="sub">' + esc(P.desc) + '</p>' : '') +
+      (chips ? '<p class="sub" style="margin:6px 0 0">Доступ:</p>' + chips : '') +
+      '<p class="sub" style="margin:6px 0 0">Проверка</p>' +
+      '<p class="rk-ok-line"><i>✓</i>Файл читается, есть id и название</p>' +
+      '<p class="rk-ok-line"><i>' + (S.breaks ? '✕' : '✓') + '</i>' + (S.breaks ? 'Может сломать LumoChat' : 'Не меняет основные части LumoChat') + '</p>' +
+      '<ul class="rk-list">' + risks + '</ul>' +
+      banner +
+      '<div class="acts"><button class="btn" type="button" id="rk-go" data-x="plinst"' + (S.level === 'high' ? ' disabled' : '') + '>' + act + '</button>' +
+      '<button class="btn ghost" type="button" data-lpshow="code">Показать код</button>' +
+      '<pre class="rk-code" id="rk-code">' + esc(P.code || '') + '</pre>' +
+      '<button class="btn ghost" type="button" data-close>Отмена</button></div>');
+  }
+
+  /* ---------- Отправка .lumo в чат ---------- */
+  function pickLumo(cb) {
+    var f = document.createElement('input'); f.type = 'file'; f.accept = '.lumo';
+    f.onchange = function () { var file = f.files && f.files[0]; if (file) cb(file); };
+    f.click();
+  }
+  function sendLumo(file) {
+    var l = L(), p = l.peer;
+    if (!p || !p.id || p.fav) { l.toast('Откройте личный чат, чтобы отправить плагин'); return; }
+    if (!/\.lumo$/i.test(file.name)) { l.toast('Нужен файл с расширением .lumo'); return; }
+    if (file.size > 200 * 1024) { l.toast('Плагин больше 200 КБ, его нельзя отправить'); return; }
+    var rd = new FileReader();
+    rd.onerror = function () { l.toast('Не удалось прочитать файл'); };
+    rd.onload = function () {
+      var text = String(rd.result || ''), def;
+      try { def = l.plParse(text, file.name); } catch (e) { l.toast('Это не плагин .lumo: ' + String((e && e.message) || e).slice(0, 80)); return; }
+      var payload = { lumo: { id: def.id, name: String(def.name).slice(0, 40), ver: String(def.version || '1.0').slice(0, 12), author: String(def.author || '').slice(0, 40), description: String(def.description || '').slice(0, 300), icon: String(def.icon || '🧩').slice(0, 4), size: file.size, code: text } };
+      l.sendMsg(p, payload, '🧩 Плагин: ' + payload.lumo.name).catch(function () { l.toast('Не отправлено'); });
+    };
+    rd.readAsText(file);
+  }
+  function addAttachButton() {
+    var f = document.getElementById('f-msg'); if (!f || document.getElementById('lp-attach')) return;
+    var inp = document.getElementById('m-text'); if (!inp) return;
+    var b = document.createElement('button'); b.id = 'lp-attach'; b.type = 'button'; b.title = 'Отправить плагин .lumo'; b.textContent = '🧩';
+    b.addEventListener('click', function () { pickLumo(sendLumo); });
+    inp.parentNode.insertBefore(b, inp);
+  }
+
+  /* ---------- Открытие .lumo из чата ---------- */
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest && e.target.closest('[data-lumo]'); if (!t) return;
+    var m = L().getMsg(t.getAttribute('data-lumo')); if (!m || !m.lumo) return;
+    var P;
+    try {
+      var def = L().plParse(m.lumo.code, 'x.js');
+      P = { id: def.id, name: def.name, ver: String(def.version || '1.0'), desc: String(def.description || ''), author: String(def.author || ''), icon: def.icon || '🧩', set: def.settings, json: false, code: m.lumo.code, src: 'chat' };
+    } catch (err) { L().toast('Плагин повреждён: ' + String((err && err.message) || err).slice(0, 80)); return; }
+    review(P, false);
+  }, true);
+
+  /* Кнопка «Показать код» и включение «Установить» после подтверждения риска */
+  document.addEventListener('click', function (e) {
+    var t = e.target.closest && e.target.closest('[data-lpshow="code"]'); if (!t) return;
+    var pre = document.getElementById('rk-code'); if (pre) pre.classList.toggle('on');
+  });
+  document.addEventListener('change', function (e) {
+    if (e.target && e.target.id === 'rk-ack') { var go = document.getElementById('rk-go'); if (go) go.disabled = !e.target.checked; }
+  });
+
+  window.LXP = window.LXP || {};
+  window.LXP.review = review;
+  window.LXP.scan = scan;
+  addAttachButton();
+  setInterval(addAttachButton, 1500);
 })();
 </script>
 </body></html>
