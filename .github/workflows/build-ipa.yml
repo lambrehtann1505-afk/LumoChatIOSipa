@@ -20,7 +20,7 @@ jobs:
       - name: Install dependencies
         run: |
           [ -f package.json ] || npm init -y
-          npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/ios@7
+          npm install @capacitor/core@6 @capacitor/cli@6 @capacitor/ios@6 --legacy-peer-deps
 
       - name: Add iOS platform
         run: |
