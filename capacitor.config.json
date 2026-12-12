@@ -2,8 +2,9 @@
   "appId": "com.lumochat.app",
   "appName": "LumoChat",
   "webDir": "www",
-  "ios": {
-    "contentInset": "always",
-    "allowsLinkPreview": false
+  "plugins": {
+    "PushNotifications": {
+      "presentationOptions": ["badge", "sound", "alert"]
+    }
   }
 }
