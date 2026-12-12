@@ -1,143 +1,72 @@
-name: Build unsigned IPA
+name: Build IPA
 
 on:
-  workflow_dispatch:
   push:
     branches: [main]
+  workflow_dispatch:
 
 jobs:
   build:
-    runs-on: macos-15
+    runs-on: macos-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-node@v4
+      - name: Setup Node
+        uses: actions/setup-node@v4
         with:
           node-version: 20
 
       - name: Install dependencies
         run: |
-          npm install --legacy-peer-deps
-          npm install --no-save --legacy-peer-deps sharp
-
-      - name: Generate app icons
-        run: |
-          cat > make-icons.js <<'EOS'
-          const sharp = require('sharp');
-          const fs = require('fs');
-          const ICONS = {
-            green: ['#0a8f48', '#e4ffe9', '#7be8a0'],
-            sea: ['#0a7a96', '#dcfbff', '#6fd8ea'],
-            blue: ['#0b2f9e', '#e4eeff', '#7fa4f2'],
-            violet: ['#3d0a8c', '#efdcff', '#b98af0'],
-            pink: ['#98105a', '#ffe0ef', '#f58cc0'],
-            orange: ['#8c3a08', '#ffe9d6', '#f2a468'],
-            red: ['#8c0a0a', '#ffe0dc', '#f28a84'],
-            graphite: ['#5b6462', '#ffffff', '#cfd6d3']
-          };
-          const BUBBLE = 'M12 2.5c5.2 0 9.5 3.6 9.5 8.3 0 4.7-4.3 8.3-9.5 8.3-.9 0-1.8-.1-2.6-.3L5 21.5v-4.2C3.3 15.8 2.5 13.4 2.5 10.8 2.5 6.1 6.8 2.5 12 2.5z';
-          function svg(c) {
-            return '<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 192 192">' +
-              '<defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="2" x2="0" y2="22">' +
-              '<stop offset="0" stop-color="' + c[1] + '"/><stop offset="1" stop-color="' + c[2] + '"/></linearGradient></defs>' +
-              '<rect width="192" height="192" fill="' + c[0] + '"/>' +
-              '<g transform="translate(48 48) scale(4)"><path d="' + BUBBLE + '" fill="url(#g)"/></g></svg>';
-          }
-          (async () => {
-            fs.mkdirSync('icons-out', { recursive: true });
-            for (const k of Object.keys(ICONS)) {
-              const c = ICONS[k];
-              const buf = Buffer.from(svg(c));
-              const out = (name, size) => sharp(buf).resize(size, size).flatten({ background: c[0] }).png().toFile('icons-out/' + name);
-              await out(k + '-1024.png', 1024);
-              await out('alt_' + k + '@2x.png', 120);
-              await out('alt_' + k + '@3x.png', 180);
-              await out('alt_' + k + '~ipad@2x.png', 152);
-            }
-            console.log(fs.readdirSync('icons-out').length + ' icon files created');
-          })();
-          EOS
-          node make-icons.js
+          [ -f package.json ] || npm init -y
+          npm install @capacitor/core@7 @capacitor/cli@7 @capacitor/ios@7
 
       - name: Add iOS platform
         run: |
-          npx cap add ios || true
-          sed -i '' "s/platform :ios, '[0-9.]*'/platform :ios, '15.0'/" ios/App/Podfile
-          sed -i '' "s/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/g" ios/App/App.xcodeproj/project.pbxproj
+          if [ ! -f capacitor.config.json ] && [ ! -f capacitor.config.ts ]; then
+            npx cap init LumoChat com.lumo.chat --web-dir www
+          fi
+          npx cap add ios
           npx cap sync ios
 
       - name: Set main app icon
         run: |
-          for f in ios/App/App/Assets.xcassets/AppIcon.appiconset/*.png; do
-            cp icons-out/violet-1024.png "$f"
-          done
-          ls ios/App/App/Assets.xcassets/AppIcon.appiconset/
+          ICONSET=ios/App/App/Assets.xcassets/AppIcon.appiconset
+          sips -z 1024 1024 www/icon-512.png --out "$ICONSET/AppIcon-512@2x.png"
 
       - name: Dark launch screen
         run: |
-          node -e "require('sharp')({create:{width:2732,height:2732,channels:3,background:'#0e0c14'}}).png().toFile('icons-out/splash-dark.png').then(()=>console.log('splash image ok'))"
-          for f in ios/App/App/Assets.xcassets/Splash.imageset/*.png; do
-            if [ -f "$f" ]; then
-              cp icons-out/splash-dark.png "$f"
-              echo "patched $f"
-            fi
-          done
+          /usr/libexec/PlistBuddy -c "Add :UIUserInterfaceStyle string Dark" ios/App/App/Info.plist
 
       - name: Set permissions in Info.plist
         run: |
-          PLIST="ios/App/App/Info.plist"
-          add() {
-            /usr/libexec/PlistBuddy -c "Delete :$1" "$PLIST" 2>/dev/null || true
-            /usr/libexec/PlistBuddy -c "Add :$1 string $2" "$PLIST"
-          }
-          add NSCameraUsageDescription "LumoChat использует камеру для фото, видео и кружков"
-          add NSMicrophoneUsageDescription "LumoChat использует микрофон для голосовых сообщений и звонков"
-          add NSPhotoLibraryUsageDescription "LumoChat использует галерею для отправки фото и видео"
-          add NSPhotoLibraryAddUsageDescription "LumoChat сохраняет фото и видео в галерею"
-          add NSContactsUsageDescription "LumoChat использует контакты для поиска друзей"
-          add NSFaceIDUsageDescription "LumoChat использует Face ID для защиты входа"
+          P=ios/App/App/Info.plist
+          /usr/libexec/PlistBuddy -c "Add :NSCameraUsageDescription string Camera access" $P
+          /usr/libexec/PlistBuddy -c "Add :NSMicrophoneUsageDescription string Microphone access" $P
+          /usr/libexec/PlistBuddy -c "Add :NSPhotoLibraryUsageDescription string Photo library access" $P
 
       - name: Build app (unsigned)
         run: |
-          xcodebuild archive \
-            -workspace ios/App/App.xcworkspace \
+          cd ios/App
+          xcodebuild \
+            -workspace App.xcworkspace \
             -scheme App \
             -configuration Release \
             -sdk iphoneos \
-            -archivePath build/App.xcarchive \
-            CODE_SIGNING_ALLOWED=NO \
+            -derivedDataPath build \
+            CODE_SIGN_IDENTITY="" \
             CODE_SIGNING_REQUIRED=NO \
-            CODE_SIGN_IDENTITY=""
-
-      - name: Add alternate icons to app
-        run: |
-          APP="build/App.xcarchive/Products/Applications/App.app"
-          PL="$APP/Info.plist"
-          PB=/usr/libexec/PlistBuddy
-          cp icons-out/alt_*.png "$APP/"
-          "$PB" -c "Print :CFBundleIcons" "$PL" >/dev/null 2>&1 || "$PB" -c "Add :CFBundleIcons dict" "$PL"
-          for KEY in "CFBundleIcons" "CFBundleIcons~ipad"; do
-            "$PB" -c "Print :$KEY" "$PL" >/dev/null 2>&1 || continue
-            "$PB" -c "Delete :$KEY:CFBundleAlternateIcons" "$PL" 2>/dev/null || true
-            "$PB" -c "Add :$KEY:CFBundleAlternateIcons dict" "$PL"
-            for N in green sea blue violet pink orange red graphite; do
-              "$PB" -c "Add :$KEY:CFBundleAlternateIcons:$N dict" "$PL"
-              "$PB" -c "Add :$KEY:CFBundleAlternateIcons:$N:CFBundleIconFiles array" "$PL"
-              "$PB" -c "Add :$KEY:CFBundleAlternateIcons:$N:CFBundleIconFiles:0 string alt_$N" "$PL"
-              "$PB" -c "Add :$KEY:CFBundleAlternateIcons:$N:UIPrerenderedIcon bool false" "$PL"
-            done
-          done
-          "$PB" -c "Print :CFBundleIcons" "$PL"
-          ls "$APP" | grep alt_ | head -40
+            CODE_SIGNING_ALLOWED=NO
 
       - name: Package IPA
         run: |
-          mkdir -p build/Payload
-          cp -R build/App.xcarchive/Products/Applications/App.app build/Payload/
-          cd build
-          zip -qry LumoChat.ipa Payload
+          mkdir -p Payload
+          cp -R ios/App/build/Build/Products/Release-iphoneos/App.app Payload/
+          zip -r LumoChat.ipa Payload
 
-      - uses: actions/upload-artifact@v4
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
         with:
           name: LumoChat-ipa
-          path: build/LumoChat.ipa
+          path: LumoChat.ipa
